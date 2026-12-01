@@ -73,6 +73,9 @@ def ping_metrics():
 types_monitor = (os.environ['DISK_TYPES_TO_MONITOR']).split(',')
 disk_devices = (os.environ.get('DISK_DEVICES', '')).split(',')
 host_fs = os.environ.get('HOST_FS_PREFIX', '')
+# Procfs reads fall back to the host root mount when the prefix is unset, which
+# is how the chart runs: it mounts the host at /hostfs but exports no prefix
+proc_roots = ('', host_fs or '/hostfs')
 
 # Block devices match on type substring, pools (zfs, btrfs) on their exact name
 def monitored(device:str) -> bool:
@@ -127,7 +130,7 @@ def network_metrics():
 # stays high long after the pressure that caused it; SwapCached is the part
 # that is already resident again, and psutil does not expose it
 def meminfo_bytes(field:str) -> float:
-  for base in ('', host_fs):
+  for base in proc_roots:
     path = f'{base}/proc/meminfo'
     if not os.path.exists(path):
       continue
@@ -248,7 +251,7 @@ def zpool_status_metrics():
 def arc_metrics():
   wanted = {'size': ARC_SIZE, 'c_max': ARC_MAX, 'c_min': ARC_MIN,
             'hits': ARC_HITS, 'misses': ARC_MISSES}
-  for base in ('', host_fs):
+  for base in proc_roots:
     path = f'{base}/proc/spl/kstat/zfs/arcstats'
     if not os.path.exists(path):
       continue
