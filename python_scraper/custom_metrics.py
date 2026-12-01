@@ -47,6 +47,11 @@ ZPOOL_VDEV_ONLINE = Gauge('homelab_zpool_vdev_online', 'Vdev state is ONLINE', [
 ZPOOL_VDEV_ERRORS = Gauge('homelab_zpool_vdev_errors', 'Errors on a vdev since the counters were last cleared', ['pool', 'vdev', 'type', 'error'])
 ZPOOL_VDEV_CHILDREN = Gauge('homelab_zpool_vdev_children', 'Devices making up a redundant vdev', ['pool', 'vdev', 'type'])
 ZPOOL_VDEV_CHILDREN_ONLINE = Gauge('homelab_zpool_vdev_children_online', 'Devices of a redundant vdev that are ONLINE', ['pool', 'vdev', 'type'])
+ARC_SIZE = Gauge('homelab_zfs_arc_size_bytes', 'ZFS ARC current size')
+ARC_MAX = Gauge('homelab_zfs_arc_max_bytes', 'ZFS ARC size ceiling')
+ARC_MIN = Gauge('homelab_zfs_arc_min_bytes', 'ZFS ARC size floor')
+ARC_HITS = Gauge('homelab_zfs_arc_hits_total', 'ARC reads served from cache since boot')
+ARC_MISSES = Gauge('homelab_zfs_arc_misses_total', 'ARC reads that went to disk since boot')
 SCRAPE_ERRORS = Counter('homelab_scrape_errors_total', 'Failed collections', ['collector'])
 
 # Ping Targets
@@ -219,6 +224,22 @@ def zpool_status_metrics():
     ZPOOL_SCRUB_LAST_START.labels(pool).set(last_scrub_start(pool))
     vdev_metrics(pool, state.get('vdevs'))
 
+# ARC is kernel memory outside the page cache, so it counts as used rather than
+# cached and makes memory look exhausted when it is merely warm
+def arc_metrics():
+  wanted = {'size': ARC_SIZE, 'c_max': ARC_MAX, 'c_min': ARC_MIN,
+            'hits': ARC_HITS, 'misses': ARC_MISSES}
+  for base in ('', host_fs):
+    path = f'{base}/proc/spl/kstat/zfs/arcstats'
+    if not os.path.exists(path):
+      continue
+    with open(path) as handle:
+      for line in handle:
+        name, _, value = (line.split() + [None, None, None])[:3]
+        if name in wanted and value is not None:
+          wanted[name].set(int(value))
+    return
+
 def uptime_metrics():
   BOOT_TIME.set(psutil.boot_time())
 
@@ -232,6 +253,7 @@ collectors = {
   'temperature': temperature_metrics,
   'zpool': zpool_metrics,
   'zpool_status': zpool_status_metrics,
+  'zfs_arc': arc_metrics,
   'uptime': uptime_metrics,
 }
 
