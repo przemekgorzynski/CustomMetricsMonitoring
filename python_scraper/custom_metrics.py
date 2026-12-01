@@ -31,6 +31,7 @@ MEMORY_TOTAL = Gauge('homelab_memory_total_bytes', 'Total memory')
 MEMORY_USED = Gauge('homelab_memory_used_bytes', 'Memory used')
 SWAP_USED = Gauge('homelab_swap_used_bytes', 'Swap used')
 SWAP_CACHED = Gauge('homelab_swap_cached_bytes', 'Swapped pages still resident in memory')
+SWAP_TOTAL = Gauge('homelab_swap_total_bytes', 'Swap space configured')
 CPU_USAGE = Gauge('homelab_cpu_usage_percent', 'CPU usage across all cores')
 LOAD_AVERAGE = Gauge('homelab_load_average', 'Load average', ['period'])
 TEMPERATURE = Gauge('homelab_temperature_celsius', 'Sensor temperature', ['chip', 'sensor'])
@@ -141,6 +142,7 @@ def memory_metrics():
   MEMORY_TOTAL.set(psutil.virtual_memory().total)
   MEMORY_USED.set(psutil.virtual_memory().used)
   SWAP_USED.set(psutil.swap_memory().used)
+  SWAP_TOTAL.set(psutil.swap_memory().total)
   SWAP_CACHED.set(meminfo_bytes('SwapCached'))
 
 def cpu_metrics():
