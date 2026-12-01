@@ -30,6 +30,7 @@ NET_ERRORS = Gauge('homelab_network_errors_total', 'Network errors since boot', 
 MEMORY_TOTAL = Gauge('homelab_memory_total_bytes', 'Total memory')
 MEMORY_USED = Gauge('homelab_memory_used_bytes', 'Memory used')
 SWAP_USED = Gauge('homelab_swap_used_bytes', 'Swap used')
+SWAP_CACHED = Gauge('homelab_swap_cached_bytes', 'Swapped pages still resident in memory')
 CPU_USAGE = Gauge('homelab_cpu_usage_percent', 'CPU usage across all cores')
 LOAD_AVERAGE = Gauge('homelab_load_average', 'Load average', ['period'])
 TEMPERATURE = Gauge('homelab_temperature_celsius', 'Sensor temperature', ['chip', 'sensor'])
@@ -121,10 +122,26 @@ def network_metrics():
     NET_ERRORS.labels(device, 'receive').set(io.errin + io.dropin)
     NET_ERRORS.labels(device, 'transmit').set(io.errout + io.dropout)
 
+# The kernel keeps a swap slot after reading its page back in, so swap used
+# stays high long after the pressure that caused it; SwapCached is the part
+# that is already resident again, and psutil does not expose it
+def meminfo_bytes(field:str) -> float:
+  for base in ('', host_fs):
+    path = f'{base}/proc/meminfo'
+    if not os.path.exists(path):
+      continue
+    with open(path) as handle:
+      for line in handle:
+        if line.startswith(f'{field}:'):
+          return float(line.split()[1]) * 1024
+    break
+  return float('nan')
+
 def memory_metrics():
   MEMORY_TOTAL.set(psutil.virtual_memory().total)
   MEMORY_USED.set(psutil.virtual_memory().used)
   SWAP_USED.set(psutil.swap_memory().used)
+  SWAP_CACHED.set(meminfo_bytes('SwapCached'))
 
 def cpu_metrics():
   CPU_USAGE.set(psutil.cpu_percent())
