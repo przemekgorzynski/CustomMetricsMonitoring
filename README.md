@@ -60,4 +60,8 @@ Default credentials are `admin:admin`
 
 http://localhost:3000
 
+`grafana/dashboard.json` belongs to this compose stack only. The dashboard
+served to the cluster lives in `ArgoCDApps/custom-metrics-exporter/chart/files/`
+and is the one to edit; the two are not kept identical.
+
 ![alt text](docs/grafana_dashboard.png)

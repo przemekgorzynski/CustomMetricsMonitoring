@@ -30,6 +30,7 @@ NET_ERRORS = Gauge('homelab_network_errors_total', 'Network errors since boot', 
 MEMORY_TOTAL = Gauge('homelab_memory_total_bytes', 'Total memory')
 MEMORY_USED = Gauge('homelab_memory_used_bytes', 'Memory used')
 SWAP_USED = Gauge('homelab_swap_used_bytes', 'Swap used')
+SWAP_CACHED = Gauge('homelab_swap_cached_bytes', 'Swapped pages still resident in memory')
 CPU_USAGE = Gauge('homelab_cpu_usage_percent', 'CPU usage across all cores')
 LOAD_AVERAGE = Gauge('homelab_load_average', 'Load average', ['period'])
 TEMPERATURE = Gauge('homelab_temperature_celsius', 'Sensor temperature', ['chip', 'sensor'])
@@ -47,6 +48,11 @@ ZPOOL_VDEV_ONLINE = Gauge('homelab_zpool_vdev_online', 'Vdev state is ONLINE', [
 ZPOOL_VDEV_ERRORS = Gauge('homelab_zpool_vdev_errors', 'Errors on a vdev since the counters were last cleared', ['pool', 'vdev', 'type', 'error'])
 ZPOOL_VDEV_CHILDREN = Gauge('homelab_zpool_vdev_children', 'Devices making up a redundant vdev', ['pool', 'vdev', 'type'])
 ZPOOL_VDEV_CHILDREN_ONLINE = Gauge('homelab_zpool_vdev_children_online', 'Devices of a redundant vdev that are ONLINE', ['pool', 'vdev', 'type'])
+ARC_SIZE = Gauge('homelab_zfs_arc_size_bytes', 'ZFS ARC current size')
+ARC_MAX = Gauge('homelab_zfs_arc_max_bytes', 'ZFS ARC size ceiling')
+ARC_MIN = Gauge('homelab_zfs_arc_min_bytes', 'ZFS ARC size floor')
+ARC_HITS = Gauge('homelab_zfs_arc_hits_total', 'ARC reads served from cache since boot')
+ARC_MISSES = Gauge('homelab_zfs_arc_misses_total', 'ARC reads that went to disk since boot')
 SCRAPE_ERRORS = Counter('homelab_scrape_errors_total', 'Failed collections', ['collector'])
 
 # Ping Targets
@@ -116,10 +122,26 @@ def network_metrics():
     NET_ERRORS.labels(device, 'receive').set(io.errin + io.dropin)
     NET_ERRORS.labels(device, 'transmit').set(io.errout + io.dropout)
 
+# The kernel keeps a swap slot after reading its page back in, so swap used
+# stays high long after the pressure that caused it; SwapCached is the part
+# that is already resident again, and psutil does not expose it
+def meminfo_bytes(field:str) -> float:
+  for base in ('', host_fs):
+    path = f'{base}/proc/meminfo'
+    if not os.path.exists(path):
+      continue
+    with open(path) as handle:
+      for line in handle:
+        if line.startswith(f'{field}:'):
+          return float(line.split()[1]) * 1024
+    break
+  return float('nan')
+
 def memory_metrics():
   MEMORY_TOTAL.set(psutil.virtual_memory().total)
   MEMORY_USED.set(psutil.virtual_memory().used)
   SWAP_USED.set(psutil.swap_memory().used)
+  SWAP_CACHED.set(meminfo_bytes('SwapCached'))
 
 def cpu_metrics():
   CPU_USAGE.set(psutil.cpu_percent())
@@ -219,6 +241,22 @@ def zpool_status_metrics():
     ZPOOL_SCRUB_LAST_START.labels(pool).set(last_scrub_start(pool))
     vdev_metrics(pool, state.get('vdevs'))
 
+# ARC is kernel memory outside the page cache, so it counts as used rather than
+# cached and makes memory look exhausted when it is merely warm
+def arc_metrics():
+  wanted = {'size': ARC_SIZE, 'c_max': ARC_MAX, 'c_min': ARC_MIN,
+            'hits': ARC_HITS, 'misses': ARC_MISSES}
+  for base in ('', host_fs):
+    path = f'{base}/proc/spl/kstat/zfs/arcstats'
+    if not os.path.exists(path):
+      continue
+    with open(path) as handle:
+      for line in handle:
+        name, _, value = (line.split() + [None, None, None])[:3]
+        if name in wanted and value is not None:
+          wanted[name].set(int(value))
+    return
+
 def uptime_metrics():
   BOOT_TIME.set(psutil.boot_time())
 
@@ -232,6 +270,7 @@ collectors = {
   'temperature': temperature_metrics,
   'zpool': zpool_metrics,
   'zpool_status': zpool_status_metrics,
+  'zfs_arc': arc_metrics,
   'uptime': uptime_metrics,
 }
 
